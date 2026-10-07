@@ -26,6 +26,6 @@ Built with Python 3 and Nmap.
 ### Arch / BlackArch
 ```bash
 sudo pacman -S nmap python
-git clone https://github.com/USERNAME/J.AZ-Scanner.git
+git clone https://github.com/jobay-G63/J.AZ-Scanner.git
 cd J.AZ-Scanner
 chmod +x J.AZ
