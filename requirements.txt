@@ -1,0 +1,7 @@
+# J.AZ Scanner - Requirements
+# No external Python packages needed!
+# Only uses Python standard library + nmap system package
+
+# System Requirements:
+# - nmap (for network scanning)
+# - python3.6+ (for running)

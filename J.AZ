@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+import subprocess
+import re
+import sys
+import os
+import time
+from datetime import datetime
+
+class C:
+    GREEN = '\033[92m'
+    RED = '\033[91m'
+    YELLOW = '\033[93m'
+    BLUE = '\033[94m'
+    MAGENTA = '\033[95m'
+    CYAN = '\033[96m'
+    WHITE = '\033[97m'
+    BOLD = '\033[1m'
+    DIM = '\033[2m'
+    RESET = '\033[0m'
+    BG_BLUE = '\033[44m'
+
+def print_banner():
+    banner = f"""
+{C.CYAN}{C.BOLD}
+     ██╗   █████╗ ███████╗
+     ██║  ██╔══██╗╚══███╔╝
+     ██║  ███████║  ███╔╝ 
+██   ██║  ██╔══██║ ███╔╝  
+╚█████╔╝  ██║  ██║███████╗
+ ╚════╝   ╚═╝  ╚═╝╚══════╝
+{C.RESET}
+{C.YELLOW}      >> Domain Scanner v1.0 <<{C.RESET}
+{C.DIM}      >> Powered by Nmap <<{C.RESET}
+{C.MAGENTA}      >> Author: J.AZ <<{C.RESET}
+"""
+    print(banner)
+
+def print_section(title):
+    print(f"\n{C.BOLD}{C.BLUE}{'=' * 60}{C.RESET}")
+    print(f"{C.BOLD}{C.WHITE}  {title}{C.RESET}")
+    print(f"{C.BOLD}{C.BLUE}{'=' * 60}{C.RESET}\n")
+
+def check_root():
+    if os.geteuid() != 0:
+        print(f"{C.RED}[!] This script must be run as root!{C.RESET}")
+        print(f"{C.YELLOW}[*] Try: sudo python3 {sys.argv[0]}{C.RESET}")
+        sys.exit(1)
+
+def get_domain():
+    while True:
+        domain = input(f"{C.CYAN}[?] Enter domain (e.g., scanme.nmap.org): {C.RESET}").strip()
+        if domain:
+            return domain
+        print(f"{C.RED}[!] Domain cannot be empty!{C.RESET}")
+
+def run_nmap(domain):
+    print(f"{C.YELLOW}[*] Starting Nmap scan on {C.BOLD}{domain}{C.RESET}")
+    print(f"{C.DIM}[*] This may take a few minutes...{C.RESET}\n")
+    spinner = ['|', '/', '-', '\\']
+    i = 0
+    proc = subprocess.Popen(
+        ['nmap', '-sV', '-Pn', '-T4', domain],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True
+    )
+    while proc.poll() is None:
+        print(f"\r{C.CYAN}{spinner[i % len(spinner)]}{C.RESET} Scanning...", end='', flush=True)
+        i += 1
+        time.sleep(0.1)
+    stdout, stderr = proc.communicate()
+    print(f"\r{C.GREEN}[+] Scan completed!{C.RESET}          \n")
+    return stdout
+
+def parse_nmap(output):
+    results = {'domain': None, 'ip': None, 'host_up': False, 'ports': [], 'os': None, 'latency': None}
+    for line in output.split('\n'):
+        if 'Nmap scan report for' in line:
+            match = re.search(r'Nmap scan report for ([\w\.\-]+) \(([\d\.]+)\)', line)
+            if match:
+                results['domain'] = match.group(1)
+                results['ip'] = match.group(2)
+            else:
+                match = re.search(r'Nmap scan report for ([\d\.]+)', line)
+                if match:
+                    results['ip'] = match.group(1)
+        if 'Host is up' in line:
+            results['host_up'] = True
+            match = re.search(r'\(([\d\.]+)s latency\)', line)
+            if match:
+                results['latency'] = match.group(1)
+        port_match = re.match(r'(\d+)/tcp\s+(\w+)\s+(\S+)\s*(.*)', line)
+        if port_match:
+            results['ports'].append({
+                'port': port_match.group(1),
+                'state': port_match.group(2),
+                'service': port_match.group(3),
+                'version': port_match.group(4).strip()
+            })
+        if 'OS:' in line or 'OS details:' in line:
+            match = re.search(r'OS: (.+)', line)
+            if match:
+                results['os'] = match.group(1).strip()
+    return results
+
+def display_results(results):
+    print_section("SCAN RESULTS")
+    print(f"{C.BOLD}{C.WHITE}  Target Information:{C.RESET}")
+    print(f"  {C.CYAN}|--{C.RESET} Domain   : {C.GREEN}{results['domain'] or 'N/A'}{C.RESET}")
+    print(f"  {C.CYAN}|--{C.RESET} IP       : {C.GREEN}{results['ip'] or 'N/A'}{C.RESET}")
+    print(f"  {C.CYAN}|--{C.RESET} Status   : {C.GREEN if results['host_up'] else C.RED}{'UP' if results['host_up'] else 'DOWN'}{C.RESET}")
+    if results['latency']:
+        print(f"  {C.CYAN}|--{C.RESET} Latency  : {C.GREEN}{results['latency']}s{C.RESET}")
+    if results['os']:
+        print(f"  {C.CYAN}|--{C.RESET} OS       : {C.GREEN}{results['os']}{C.RESET}")
+    if results['ports']:
+        print(f"\n{C.BOLD}{C.WHITE}  Open Ports:{C.RESET}\n")
+        print(f"  {C.BOLD}{C.BG_BLUE}{C.WHITE} {'PORT':<8} {'STATE':<8} {'SERVICE':<15} {'VERSION':<30} {C.RESET}")
+        print(f"  {C.BLUE}{'-' * 65}{C.RESET}")
+        for p in results['ports']:
+            state_color = C.GREEN if p['state'] == 'open' else C.RED
+            version = p['version'][:28] if len(p['version']) > 28 else p['version']
+            print(f"  {C.CYAN}{p['port']:<8}{C.RESET} {state_color}{p['state']:<8}{C.RESET} {C.YELLOW}{p['service']:<15}{C.RESET} {C.DIM}{version}{C.RESET}")
+        print(f"\n  {C.GREEN}[+] Total: {len(results['ports'])} open port(s){C.RESET}")
+    else:
+        print(f"\n  {C.YELLOW}[!] No open ports found.{C.RESET}")
+
+def save_report(results, domain):
+    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    filename = f"scan_{domain.replace('.', '_')}_{timestamp}.txt"
+    with open(filename, 'w', encoding='utf-8') as f:
+        f.write("=" * 60 + "\n")
+        f.write(f"  J.AZ SCAN REPORT\n")
+        f.write(f"  Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+        f.write("=" * 60 + "\n\n")
+        f.write(f"Domain : {results['domain'] or 'N/A'}\n")
+        f.write(f"IP     : {results['ip'] or 'N/A'}\n")
+        f.write(f"Status : {'UP' if results['host_up'] else 'DOWN'}\n")
+        if results['os']:
+            f.write(f"OS     : {results['os']}\n")
+        f.write("\n" + "-" * 60 + "\n")
+        f.write(f"{'PORT':<8} {'STATE':<8} {'SERVICE':<15} {'VERSION':<30}\n")
+        f.write("-" * 60 + "\n")
+        for p in results['ports']:
+            f.write(f"{p['port']:<8} {p['state']:<8} {p['service']:<15} {p['version']:<30}\n")
+        f.write("\n" + "=" * 60 + "\n")
+    print(f"\n{C.GREEN}[+] Report saved: {C.BOLD}{filename}{C.RESET}")
+
+def main():
+    os.system('clear')
+    print_banner()
+    check_root()
+    domain = get_domain()
+    start_time = time.time()
+    output = run_nmap(domain)
+    results = parse_nmap(output)
+    display_results(results)
+    elapsed = time.time() - start_time
+    print(f"\n{C.DIM}[*] Scan completed in {elapsed:.2f} seconds{C.RESET}")
+    save = input(f"\n{C.CYAN}[?] Save report to file? (y/n): {C.RESET}").strip().lower()
+    if save == 'y':
+        save_report(results, domain)
+    print(f"\n{C.GREEN}{C.BOLD}[+] Done!{C.RESET}\n")
+
+if __name__ == '__main__':
+    try:
+        main()
+    except KeyboardInterrupt:
+        print(f"\n\n{C.RED}[!] Interrupted by user.{C.RESET}\n")
+        sys.exit(0)
+    except Exception as e:
+        print(f"\n{C.RED}[!] Error: {e}{C.RESET}\n")
+        sys.exit(1)
+
